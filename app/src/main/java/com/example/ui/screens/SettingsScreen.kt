@@ -57,7 +57,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
@@ -69,6 +71,11 @@ import com.example.scrobble.ScrobbleManager
 import com.example.ui.JamUiState
 import com.example.ui.theme.ACCENT_PRESETS
 import com.example.ui.theme.FontChoice
+import com.example.ui.theme.LyricAlign
+import com.example.ui.theme.LyricFill
+import com.example.ui.theme.LyricHighlight
+import com.example.ui.theme.LyricStyleStore
+import com.example.ui.theme.LyricWeight
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemeStore
 
@@ -102,6 +109,7 @@ fun SettingsScreen(
   BackHandler { onBack() }
   val fx by AudioFxStore.settings.collectAsStateWithLifecycle()
   val theme by ThemeStore.settings.collectAsStateWithLifecycle()
+  val lyricStyle by LyricStyleStore.settings.collectAsStateWithLifecycle()
 
   Column(
     modifier = Modifier
@@ -310,6 +318,150 @@ fun SettingsScreen(
               style = MaterialTheme.typography.labelSmall,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+          }
+        }
+      }
+
+      // Lyric style: upstream lyric_prefs.rs overrides (text/deco scale, weight) plus fill, align, highlight
+      item(key = "settings_lyric_style") {
+        val previewHighlight = lyricStyle.highlight.argb?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_lyric_style_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            Text(
+              text = "Gaya Lirik",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+            )
+            Surface(
+              color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+              ) {
+                Text(
+                  text = "Contoh lirik yang sedang dinyanyikan",
+                  style = MaterialTheme.typography.titleMedium
+                    .lyricScaled(lyricStyle.textScale)
+                    .copy(fontWeight = lyricStyle.weight.weight ?: FontWeight.Bold),
+                  color = previewHighlight,
+                  textAlign = lyricStyle.align.textAlign,
+                  modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                  text = "Contoh terjemahan lirik",
+                  style = MaterialTheme.typography.bodySmall.lyricScaled(lyricStyle.decoScale),
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                  textAlign = lyricStyle.align.textAlign,
+                  modifier = Modifier.fillMaxWidth(),
+                )
+              }
+            }
+            Text(
+              text = "Ukuran teks lirik: ${(lyricStyle.textScale * 100).toInt()}%",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+              value = lyricStyle.textScale,
+              onValueChange = { LyricStyleStore.setTextScale(it) },
+              valueRange = LyricStyleStore.TEXT_SCALE_MIN..LyricStyleStore.TEXT_SCALE_MAX,
+              steps = LyricStyleStore.TEXT_SCALE_STEPS,
+              modifier = Modifier.testTag("lyric_style_text_scale_slider"),
+            )
+            Text(
+              text = "Ukuran terjemahan: ${(lyricStyle.decoScale * 100).toInt()}%",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Slider(
+              value = lyricStyle.decoScale,
+              onValueChange = { LyricStyleStore.setDecoScale(it) },
+              valueRange = LyricStyleStore.DECO_SCALE_MIN..LyricStyleStore.DECO_SCALE_MAX,
+              steps = LyricStyleStore.DECO_SCALE_STEPS,
+              modifier = Modifier.testTag("lyric_style_deco_scale_slider"),
+            )
+            Text(
+              text = "Ketebalan huruf",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsChips(
+              options = LyricWeight.entries,
+              selected = lyricStyle.weight,
+              label = { it.label },
+              onSelect = { LyricStyleStore.setWeight(it) },
+              tag = { "lyric_weight_${it.key}" },
+            )
+            Text(
+              text = "Gaya sorotan",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsChips(
+              options = LyricFill.entries,
+              selected = lyricStyle.fill,
+              label = { it.label },
+              onSelect = { LyricStyleStore.setFill(it) },
+              tag = { "lyric_fill_${it.key}" },
+            )
+            Text(
+              text = "Warna sorotan",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsChips(
+              options = LyricHighlight.entries,
+              selected = lyricStyle.highlight,
+              label = { it.label },
+              onSelect = { LyricStyleStore.setHighlight(it) },
+              tag = { "lyric_highlight_${it.key}" },
+            )
+            Text(
+              text = "Perataan lirik",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsChips(
+              options = LyricAlign.entries,
+              selected = lyricStyle.align,
+              label = { it.label },
+              onSelect = { LyricStyleStore.setAlign(it) },
+              tag = { "lyric_align_${it.key}" },
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("Karaoke", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                  text = "Sorot kata mengikuti waktu lagu",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = lyricStyle.karaoke,
+                onCheckedChange = { LyricStyleStore.setKaraoke(it) },
+                modifier = Modifier.testTag("lyric_style_karaoke_switch"),
+              )
+            }
+            TextButton(
+              onClick = { LyricStyleStore.reset() },
+              modifier = Modifier.testTag("lyric_style_reset_button"),
+            ) {
+              Text("Kembalikan gaya lirik ke bawaan")
+            }
           }
         }
       }
@@ -930,3 +1082,39 @@ fun SettingsScreen(
     }
   }
 }
+
+@Composable
+private fun <T> SettingsChips(
+  options: List<T>,
+  selected: T,
+  label: (T) -> String,
+  onSelect: (T) -> Unit,
+  tag: (T) -> String,
+) {
+  Row(
+    modifier = Modifier.horizontalScroll(rememberScrollState()),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    options.forEach { option ->
+      val isSelected = option == selected
+      Surface(
+        color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.clickable { onSelect(option) }.testTag(tag(option)),
+      ) {
+        Text(
+          text = label(option),
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+          style = MaterialTheme.typography.labelMedium,
+          color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+          fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+        )
+      }
+    }
+  }
+}
+
+private fun TextStyle.lyricScaled(scale: Float): TextStyle = copy(
+  fontSize = if (fontSize != TextUnit.Unspecified) fontSize * scale else fontSize,
+  lineHeight = if (lineHeight != TextUnit.Unspecified) lineHeight * scale else lineHeight,
+)

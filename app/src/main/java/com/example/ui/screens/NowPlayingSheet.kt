@@ -86,15 +86,18 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -102,6 +105,8 @@ import com.example.core.Heatmap
 import com.example.core.LyricsExtras
 import com.example.core.LyricsExtrasClient
 import com.example.playback.AudioFxStore
+import com.example.ui.theme.LyricFill
+import com.example.ui.theme.LyricStyleStore
 import com.example.ui.AbLoopState
 import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
@@ -837,6 +842,11 @@ fun NowPlayingSheet(
   }
 }
 
+private fun TextStyle.scaledSize(scale: Float): TextStyle = copy(
+  fontSize = if (fontSize != TextUnit.Unspecified) fontSize * scale else fontSize,
+  lineHeight = if (lineHeight != TextUnit.Unspecified) lineHeight * scale else lineHeight,
+)
+
 @Composable
 private fun LyricsPanel(
   lyricsState: LyricsUiState,
@@ -937,8 +947,9 @@ private fun LyricsPanel(
         val synced = result.sync != LyricsSync.NONE
         val listState = rememberLazyListState()
         val context = LocalContext.current
+        val lyricStyle by LyricStyleStore.settings.collectAsStateWithLifecycle()
+        val highlightColor = lyricStyle.highlight.argb?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
         var showExtra by remember(lyricsState.videoId) { mutableStateOf(false) }
-        var karaoke by remember(lyricsState.videoId) { mutableStateOf(true) }
         var extras by remember(lyricsState.videoId, result) { mutableStateOf<LyricsExtras?>(null) }
         LaunchedEffect(showExtra, lyricsState.videoId, result) {
           if (showExtra && extras == null) {
@@ -986,12 +997,12 @@ private fun LyricsPanel(
               ) {
                 Text(if (showExtra) "Sembunyikan Terjemahan" else "Terjemahkan Lirik")
               }
-              if (synced) {
+              if (synced && lyricStyle.fill != LyricFill.LINE) {
                 TextButton(
-                  onClick = { karaoke = !karaoke },
+                  onClick = { LyricStyleStore.setKaraoke(!lyricStyle.karaoke) },
                   modifier = Modifier.testTag("lyrics_karaoke_toggle"),
                 ) {
-                  Text(if (karaoke) "Karaoke: Aktif" else "Karaoke: Mati")
+                  Text(if (lyricStyle.karaoke) "Karaoke: Aktif" else "Karaoke: Mati")
                 }
               }
             }
@@ -1005,12 +1016,17 @@ private fun LyricsPanel(
             val displayText = if (line.instrumental) "♪ ♪ ♪" else line.text
             val romanLine = if (showExtra) extras?.roman?.getOrNull(index) else null
             val transLine = if (showExtra) extras?.trans?.getOrNull(index) else null
+            val activeWeight = lyricStyle.weight.weight ?: FontWeight.Bold
+            val inactiveWeight = lyricStyle.weight.weight ?: FontWeight.Medium
             // Karaoke highlight: each word starts lighting only when its own time comes,
             // using word timings from the core (real word-synced timings, or the line's
             // time shared between its words by length for line-synced lyrics).
-            val karaokeText = if (isActive && synced && karaoke && !line.instrumental && line.text.isNotBlank()) {
+            val karaokeText = if (
+              isActive && synced && lyricStyle.karaoke && lyricStyle.fill != LyricFill.LINE &&
+              !line.instrumental && line.text.isNotBlank()
+            ) {
               val dimColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-              val accentColor = MaterialTheme.colorScheme.primary
+              val accentColor = highlightColor
               val segments: List<Triple<Long, Long, String>> = if (line.parts.isNotEmpty()) {
                 line.parts.map { Triple(it.startMs.toLong(), it.endMs.toLong(), it.text) }
               } else {
@@ -1032,10 +1048,14 @@ private fun LyricsPanel(
               }
               buildAnnotatedString {
                 segments.forEach { (startMs, endMs, word) ->
-                  val progress = when {
-                    positionMs < startMs -> 0f
-                    endMs <= startMs || positionMs >= endMs -> 1f
-                    else -> ((positionMs - startMs).toFloat() / (endMs - startMs).toFloat()).coerceIn(0f, 1f)
+                  val progress = if (lyricStyle.fill == LyricFill.WORD) {
+                    if (positionMs >= startMs) 1f else 0f
+                  } else {
+                    when {
+                      positionMs < startMs -> 0f
+                      endMs <= startMs || positionMs >= endMs -> 1f
+                      else -> ((positionMs - startMs).toFloat() / (endMs - startMs).toFloat()).coerceIn(0f, 1f)
+                    }
                   }
                   val color = when {
                     progress >= 1f -> accentColor
@@ -1045,7 +1065,7 @@ private fun LyricsPanel(
                   withStyle(
                     SpanStyle(
                       color = color,
-                      fontWeight = if (progress > 0f) FontWeight.Bold else FontWeight.SemiBold,
+                      fontWeight = if (progress > 0f) activeWeight else inactiveWeight,
                     ),
                   ) {
                     append(word)
@@ -1065,34 +1085,42 @@ private fun LyricsPanel(
               ) {
                 Text(
                   text = karaokeText ?: androidx.compose.ui.text.AnnotatedString(displayText),
-                  style = if (isActive) {
-                    MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+                  style = (if (isActive) {
+                    MaterialTheme.typography.titleLarge
                   } else {
-                    MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium)
-                  },
+                    MaterialTheme.typography.titleMedium
+                  }).scaledSize(lyricStyle.textScale).copy(
+                    fontWeight = if (isActive) activeWeight else inactiveWeight,
+                  ),
                   color = if (karaokeText != null) {
-                    androidx.compose.ui.graphics.Color.Unspecified
+                    Color.Unspecified
                   } else {
                     when {
                       !synced -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)
-                      isActive -> MaterialTheme.colorScheme.primary
+                      isActive -> highlightColor
                       isPast -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
                       else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                     }
                   },
+                  textAlign = lyricStyle.align.textAlign,
+                  modifier = Modifier.fillMaxWidth(),
                 )
                 if (!romanLine.isNullOrBlank()) {
                   Text(
                     text = romanLine,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.scaledSize(lyricStyle.decoScale),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    textAlign = lyricStyle.align.textAlign,
+                    modifier = Modifier.fillMaxWidth(),
                   )
                 }
                 if (!transLine.isNullOrBlank() && transLine != displayText) {
                   Text(
                     text = transLine,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.bodyMedium.scaledSize(lyricStyle.decoScale).copy(fontWeight = FontWeight.Medium),
+                    color = highlightColor.copy(alpha = 0.85f),
+                    textAlign = lyricStyle.align.textAlign,
+                    modifier = Modifier.fillMaxWidth(),
                   )
                 }
               }

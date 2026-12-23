@@ -123,6 +123,12 @@ dari source code upstream:
   - Komentar: `songComments`/`songCommentsMore` kini mengembalikan `CommentsPage` (`comments`, `has_more`) dan menyimpan token halaman berikutnya di `CoreHandle`; `CoreRepository.songCommentsMore`, `AeriViewModel.loadMoreComments`, dan tombol "Muat Lebih Banyak Komentar" (dengan status memuat/coba lagi) di `CommentsSheet`.
   - Gapless: `AeriViewModel` me-resolve lagu berikutnya 4 detik sebelum akhir lalu menambahkannya ke antrean Media3 untuk sambung tanpa jeda; saat gapless mati tidak ada antrean awal dan lagu berikutnya mulai setelah jeda singkat 350 ms. Antrean prefetch dibersihkan saat ganti lagu/acak/ulang/hapus antrean.
 
+- **2026-12-23 — Ikon dari ytm-rs & kustomisasi gaya lirik**
+  - Ikon aplikasi diganti dari `assets/icon/icon.ico` (frame 256×256): `mipmap-*/ic_launcher.png` dan `ic_launcher_round.png` (latar gelap #0F1117), serta foreground ikon adaptif `mipmap-*/ic_launcher_foreground.png` (kanvas 108dp, seni 66/108); `mipmap-anydpi-v26/ic_launcher*.xml` memakai `@mipmap/ic_launcher_foreground`, layer-list lama dihapus.
+  - `LyricStyleStore.kt` baru (SharedPreferences `aeri_lyrics`, di-init di `MainActivity`): skala teks lirik 60–180% dan terjemahan 60–200% (rentang & langkah sama dengan `TEXT_SCALE`/`DECO_SCALE` di `ui/lyric_prefs.rs`), ketebalan huruf (Ikuti Tema/Ringan–Ekstra Tebal, port `Weight`), gaya sorotan (Sapu/Kata/Baris, port `Fill`), warna sorotan (Aksen/Putih/Emas/Mint), perataan (Kiri/Tengah/Kanan), serta sakelar karaoke yang tersimpan.
+  - Panel lirik `NowPlayingSheet` menerapkan semua pengaturan tersebut (ukuran, ketebalan, warna sorotan, perataan baris/roman/terjemahan, mode `word` menyalakan tiap kata penuh saat mulai, mode `line` menyorot baris utuh tanpa karaoke).
+  - Kartu "Gaya Lirik" di Pengaturan dengan pratinjau langsung, slider, pilihan chip, sakelar karaoke, dan tombol kembalikan ke bawaan.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

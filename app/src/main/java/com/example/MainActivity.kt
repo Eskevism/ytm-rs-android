@@ -17,6 +17,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.AeriApp
 import com.example.ui.AeriViewModel
 import com.example.playback.AudioFxStore
+import com.example.ui.theme.LyricStyleStore
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ThemeStore
 
@@ -28,6 +29,7 @@ class MainActivity : ComponentActivity() {
     pendingLink.value = intent?.dataString
     enableEdgeToEdge()
     ThemeStore.init(applicationContext)
+    LyricStyleStore.init(applicationContext)
     AudioFxStore.init(applicationContext)
     com.example.playback.PlaybackOptionsStore.init(applicationContext)
     setContent {
