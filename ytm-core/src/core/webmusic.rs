@@ -307,6 +307,7 @@ fn pick_format(formats: &[Value], want: Want) -> Option<&Value> {
     let itags: &[u64] = match want {
         Want::Play => &[774, 141, 251, 140, 139],
         Want::Aac => &[141, 140, 139],
+        Want::High => &[774, 141, 251, 140, 139],
         Want::Opus => &[774, 251, 141, 140, 139],
     };
     itags

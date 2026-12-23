@@ -31,6 +31,7 @@ import com.example.jam.JamMember
 import com.example.playback.ResolvedVideo
 import com.example.playback.VideoResolver
 import com.example.playback.AudioFxStore
+import com.example.playback.DownloadPrefs
 import com.example.playback.PlaybackBridge
 import com.example.playback.PlaybackOptionsStore
 import com.example.playback.PlaybackService
@@ -1036,7 +1037,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         startMedia3Playback(track, localStream, resumePositionMs)
         return@launch
       }
-      repository.resolveAudio(track.videoId)
+      repository.resolveAudio(track.videoId, PlaybackOptionsStore.audioQuality().pref)
         .onSuccess { stream ->
           activeStream = stream
           val badge = formatQualityBadge(stream)
@@ -1309,7 +1310,7 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
       val stream: ResolvedAudio? = if (offline != null) {
         offlineResolvedAudio(following, offline.filePath, offline.mimeType)
       } else {
-        repository.resolveAudio(following.videoId).getOrNull()
+        repository.resolveAudio(following.videoId, PlaybackOptionsStore.audioQuality().pref).getOrNull()
       }
       if (prefetchingVideoId != following.videoId) return@launch
       prefetchingVideoId = null
@@ -1928,9 +1929,13 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
     if (track.videoId in _downloadingIds.value) return
     _downloadingIds.value = _downloadingIds.value + track.videoId
     viewModelScope.launch {
-      repository.downloadTrack(track)
-        .onSuccess {
-          repository.postNotice("\"${track.title}\" tersimpan untuk offline.")
+      repository.downloadTrack(track, PlaybackOptionsStore.audioQuality().pref)
+        .onSuccess { offline ->
+          val exported = maybeExportToChosenFolder(offline)
+          repository.postNotice(
+            if (exported != null) "\"${track.title}\" tersimpan offline dan disalin ke folder: $exported."
+            else "\"${track.title}\" tersimpan untuk offline."
+          )
           loadOfflineTracks()
         }
         .onFailure { err ->
@@ -1938,6 +1943,17 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
         }
       _downloadingIds.value = _downloadingIds.value - track.videoId
     }
+  }
+
+  /** Copies a fresh download into the user's chosen Android folder when enabled. */
+  private suspend fun maybeExportToChosenFolder(offline: OfflineTrack): String? {
+    if (!DownloadPrefs.externalEnabled() || DownloadPrefs.treeUri().isNullOrBlank()) return null
+    val ctx = getApplication<Application>()
+    return withContext(Dispatchers.IO) {
+      DownloadPrefs.exportToChosenFolder(ctx, offline.filePath, offline.track, offline.mimeType)
+    }.onFailure {
+      repository.postNotice("Unduhan tersimpan, tapi gagal menyalin ke folder pilihan: ${it.message ?: "kesalahan tidak diketahui"}")
+    }.getOrNull()
   }
 
   fun downloadActiveTrack() {
@@ -1955,8 +1971,9 @@ class AeriViewModel(application: Application) : AndroidViewModel(application) {
           continue
         }
         _downloadingIds.value = _downloadingIds.value + t.videoId
-        val result = repository.downloadTrack(t)
+        val result = repository.downloadTrack(t, PlaybackOptionsStore.audioQuality().pref)
         _downloadingIds.value = _downloadingIds.value - t.videoId
+        result.onSuccess { offline -> maybeExportToChosenFolder(offline) }
         if (result.isSuccess) saved++ else failed++
       }
       loadOfflineTracks()

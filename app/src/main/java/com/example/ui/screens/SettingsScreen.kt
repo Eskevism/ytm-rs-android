@@ -3,6 +3,8 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -59,6 +61,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -66,6 +69,8 @@ import com.example.R
 import com.example.core.CoreState
 import com.example.playback.AudioCacheStore
 import com.example.playback.AudioFxStore
+import com.example.playback.AudioQualityChoice
+import com.example.playback.DownloadPrefs
 import com.example.playback.PlaybackOptionsStore
 import com.example.scrobble.ScrobbleManager
 import com.example.ui.JamUiState
@@ -73,11 +78,14 @@ import com.example.ui.theme.ACCENT_PRESETS
 import com.example.ui.theme.FontChoice
 import com.example.ui.theme.LyricAlign
 import com.example.ui.theme.LyricFill
+import com.example.ui.theme.LyricFont
 import com.example.ui.theme.LyricHighlight
 import com.example.ui.theme.LyricStyleStore
 import com.example.ui.theme.LyricWeight
 import com.example.ui.theme.ThemeMode
 import com.example.ui.theme.ThemeStore
+import com.example.ui.theme.TranslationLanguage
+import com.example.ui.theme.lyricFontFamily
 
 private fun formatBytes(bytes: Long): String {
   if (bytes < 1024L) return "$bytes B"
@@ -352,14 +360,19 @@ fun SettingsScreen(
                   text = "Contoh lirik yang sedang dinyanyikan",
                   style = MaterialTheme.typography.titleMedium
                     .lyricScaled(lyricStyle.textScale)
-                    .copy(fontWeight = lyricStyle.weight.weight ?: FontWeight.Bold),
+                    .copy(
+                      fontFamily = lyricFontFamily(lyricStyle.font, theme.font),
+                      fontWeight = lyricStyle.weight.weight ?: FontWeight.Bold,
+                    ),
                   color = previewHighlight,
                   textAlign = lyricStyle.align.textAlign,
                   modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
-                  text = "Contoh terjemahan lirik",
-                  style = MaterialTheme.typography.bodySmall.lyricScaled(lyricStyle.decoScale),
+                  text = "Contoh terjemahan lirik (${lyricStyle.translationLang.label})",
+                  style = MaterialTheme.typography.bodySmall
+                    .lyricScaled(lyricStyle.decoScale)
+                    .copy(fontFamily = lyricFontFamily(lyricStyle.font, theme.font)),
                   color = MaterialTheme.colorScheme.onSurfaceVariant,
                   textAlign = lyricStyle.align.textAlign,
                   modifier = Modifier.fillMaxWidth(),
@@ -389,6 +402,30 @@ fun SettingsScreen(
               valueRange = LyricStyleStore.DECO_SCALE_MIN..LyricStyleStore.DECO_SCALE_MAX,
               steps = LyricStyleStore.DECO_SCALE_STEPS,
               modifier = Modifier.testTag("lyric_style_deco_scale_slider"),
+            )
+            Text(
+              text = "Font lirik (terpisah dari font UI)",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsChips(
+              options = LyricFont.entries,
+              selected = lyricStyle.font,
+              label = { it.label },
+              onSelect = { LyricStyleStore.setFont(it) },
+              tag = { "lyric_font_${it.key}" },
+            )
+            Text(
+              text = "Bahasa terjemahan lirik",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsChips(
+              options = TranslationLanguage.entries,
+              selected = lyricStyle.translationLang,
+              label = { it.label },
+              onSelect = { LyricStyleStore.setTranslationLang(it) },
+              tag = { "lyric_lang_${it.key}" },
             )
             Text(
               text = "Ketebalan huruf",
@@ -437,6 +474,27 @@ fun SettingsScreen(
               label = { it.label },
               onSelect = { LyricStyleStore.setAlign(it) },
               tag = { "lyric_align_${it.key}" },
+            )
+            OffsetStepper(
+              label = "Geser lirik (positif = lirik lebih lambat)",
+              value = lyricStyle.globalOffsetSec,
+              onChange = { LyricStyleStore.setGlobalOffsetSec(it) },
+              onReset = { LyricStyleStore.setGlobalOffsetSec(0f) },
+              tag = "lyric_offset",
+            )
+            OffsetStepper(
+              label = "Trim lirik kata (word-sync)",
+              value = lyricStyle.wordTrimSec,
+              onChange = { LyricStyleStore.setWordTrimSec(it) },
+              onReset = { LyricStyleStore.setWordTrimSec(0f) },
+              tag = "lyric_trim_word",
+            )
+            OffsetStepper(
+              label = "Trim lirik baris (line-sync)",
+              value = lyricStyle.lineTrimSec,
+              onChange = { LyricStyleStore.setLineTrimSec(it) },
+              onReset = { LyricStyleStore.setLineTrimSec(0f) },
+              tag = "lyric_trim_line",
             )
             Row(
               modifier = Modifier.fillMaxWidth(),
@@ -715,6 +773,108 @@ fun SettingsScreen(
                 Text("Bersihkan Cache")
               }
             }
+          }
+        }
+      }
+
+      // Downloads & audio quality: quality pref, copy to a user-picked Android folder
+      item(key = "settings_downloads") {
+        val context = LocalContext.current
+        var quality by remember { mutableStateOf(PlaybackOptionsStore.audioQuality()) }
+        var external by remember { mutableStateOf(DownloadPrefs.externalEnabled()) }
+        var folder by remember { mutableStateOf(DownloadPrefs.folderLabel()) }
+        val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+          if (uri != null) {
+            DownloadPrefs.persistPermission(context, uri)
+            DownloadPrefs.setTreeUri(uri.toString())
+            folder = DownloadPrefs.folderLabel()
+            external = DownloadPrefs.externalEnabled()
+          }
+        }
+        Card(
+          shape = RoundedCornerShape(18.dp),
+          colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+          modifier = Modifier.fillMaxWidth().testTag("settings_downloads_card"),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = "Unduhan & Kualitas Audio",
+              style = MaterialTheme.typography.titleSmall,
+              fontWeight = FontWeight.Bold,
+            )
+            Text(
+              text = "Kualitas audio",
+              style = MaterialTheme.typography.labelMedium,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            SettingsChips(
+              options = AudioQualityChoice.entries,
+              selected = quality,
+              label = { it.label },
+              onSelect = {
+                quality = it
+                PlaybackOptionsStore.setAudioQuality(it)
+              },
+              tag = { "audio_quality_${it.key}" },
+            )
+            Text(
+              text = "Berlaku untuk streaming dan unduhan. Pilihan Tinggi mencoba 256 kbps (Opus/AAC) lebih dulu bila akun mendukung; jika tidak, memakai kualitas terbaik yang tersedia.",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text("Simpan salinan ke folder pilihan", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+                  text = if (folder != null) "Folder: $folder" else "Belum ada folder dipilih",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Switch(
+                checked = external,
+                onCheckedChange = { checked ->
+                  if (checked && folder == null) {
+                    folderPicker.launch(null)
+                  } else {
+                    DownloadPrefs.setExternalEnabled(checked)
+                    external = DownloadPrefs.externalEnabled()
+                  }
+                },
+                modifier = Modifier.testTag("download_external_switch"),
+              )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              OutlinedButton(
+                onClick = { folderPicker.launch(null) },
+                modifier = Modifier.testTag("download_folder_pick_button"),
+              ) {
+                Text(if (folder == null) "Pilih Folder" else "Ganti Folder")
+              }
+              if (folder != null) {
+                TextButton(
+                  onClick = {
+                    DownloadPrefs.setTreeUri(null)
+                    folder = null
+                    external = false
+                  },
+                  modifier = Modifier.testTag("download_folder_clear_button"),
+                ) {
+                  Text("Hapus Folder")
+                }
+              }
+            }
+            Text(
+              text = "Setelah unduh, salinan ditulis ke folder pilihan dengan format aslinya (M4A/WebM/Opus; .mp3 hanya bila stream dari sumber memang MP3).",
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
           }
         }
       }
@@ -1110,6 +1270,49 @@ private fun <T> SettingsChips(
           fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
         )
       }
+    }
+  }
+}
+
+@Composable
+private fun OffsetStepper(
+  label: String,
+  value: Float,
+  onChange: (Float) -> Unit,
+  onReset: () -> Unit,
+  tag: String,
+) {
+  val text = if (value == 0f) "0,0 dtk" else "%+.1f dtk".format(value).replace('.', ',')
+  Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelMedium,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      OutlinedButton(
+        onClick = { onChange(value - 0.1f) },
+        modifier = Modifier.testTag("${tag}_minus"),
+      ) { Text("−0,1") }
+      Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.Bold,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.weight(1f),
+      )
+      OutlinedButton(
+        onClick = { onChange(value + 0.1f) },
+        modifier = Modifier.testTag("${tag}_plus"),
+      ) { Text("+0,1") }
+      TextButton(
+        onClick = onReset,
+        modifier = Modifier.testTag("${tag}_reset"),
+      ) { Text("Reset") }
     }
   }
 }

@@ -64,6 +64,8 @@ pub enum AudioQualityPref {
     Play,
     Opus,
     Aac,
+    /// Highest bitrate offered first (256 kbps Opus/AAC when the account allows it).
+    High,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]

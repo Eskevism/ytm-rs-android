@@ -226,6 +226,7 @@ impl Backend {
             AudioQualityPref::Play => Want::Play,
             AudioQualityPref::Opus => Want::Opus,
             AudioQualityPref::Aac => Want::Aac,
+            AudioQualityPref::High => Want::High,
         };
 
         // 1. If progressive VISIONOS already hit the ~1 MiB 403 cutoff this session, prefer HLS.

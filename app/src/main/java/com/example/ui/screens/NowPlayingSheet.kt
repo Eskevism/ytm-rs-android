@@ -107,6 +107,8 @@ import com.example.core.LyricsExtrasClient
 import com.example.playback.AudioFxStore
 import com.example.ui.theme.LyricFill
 import com.example.ui.theme.LyricStyleStore
+import com.example.ui.theme.ThemeStore
+import com.example.ui.theme.lyricFontFamily
 import com.example.ui.AbLoopState
 import com.example.ui.LyricsUiState
 import com.example.ui.PlayerUiState
@@ -948,27 +950,35 @@ private fun LyricsPanel(
         val listState = rememberLazyListState()
         val context = LocalContext.current
         val lyricStyle by LyricStyleStore.settings.collectAsStateWithLifecycle()
+        val themeSettings by ThemeStore.settings.collectAsStateWithLifecycle()
+        val lyricFamily = lyricFontFamily(lyricStyle.font, themeSettings.font)
         val highlightColor = lyricStyle.highlight.argb?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
         var showExtra by remember(lyricsState.videoId) { mutableStateOf(false) }
-        var extras by remember(lyricsState.videoId, result) { mutableStateOf<LyricsExtras?>(null) }
-        LaunchedEffect(showExtra, lyricsState.videoId, result) {
+        val targetLang = LyricsExtrasClient.targetLanguage(lyricStyle.translationLang.key)
+        var extras by remember(lyricsState.videoId, result, targetLang) { mutableStateOf<LyricsExtras?>(null) }
+        LaunchedEffect(showExtra, lyricsState.videoId, result, targetLang) {
           if (showExtra && extras == null) {
             extras = LyricsExtrasClient.extras(
               context = context,
               cacheKey = lyricsState.videoId,
               lines = result.lines.map { it.text },
-              target = LyricsExtrasClient.targetLanguage(),
+              target = targetLang,
               translate = true,
             )
           }
         }
-        val activeIndex by remember(result, positionMs) {
+        // Timing offset (upstream `Prefs.offset`): positive values show the lyrics later.
+        val hasWordSync = remember(result) { result.lines.any { it.parts.isNotEmpty() } }
+        val offsetMs = ((lyricStyle.globalOffsetSec +
+          if (hasWordSync) lyricStyle.wordTrimSec else lyricStyle.lineTrimSec) * 1000f).toLong()
+        val lyricPosMs = positionMs - offsetMs
+        val activeIndex by remember(result, lyricPosMs) {
           derivedStateOf {
             if (!synced) {
               -1
             } else {
               result.lines.indexOfLast { line ->
-                positionMs >= line.startMs.toLong()
+                lyricPosMs >= line.startMs.toLong()
               }
             }
           }
@@ -1049,12 +1059,12 @@ private fun LyricsPanel(
               buildAnnotatedString {
                 segments.forEach { (startMs, endMs, word) ->
                   val progress = if (lyricStyle.fill == LyricFill.WORD) {
-                    if (positionMs >= startMs) 1f else 0f
+                    if (lyricPosMs >= startMs) 1f else 0f
                   } else {
                     when {
-                      positionMs < startMs -> 0f
-                      endMs <= startMs || positionMs >= endMs -> 1f
-                      else -> ((positionMs - startMs).toFloat() / (endMs - startMs).toFloat()).coerceIn(0f, 1f)
+                      lyricPosMs < startMs -> 0f
+                      endMs <= startMs || lyricPosMs >= endMs -> 1f
+                      else -> ((lyricPosMs - startMs).toFloat() / (endMs - startMs).toFloat()).coerceIn(0f, 1f)
                     }
                   }
                   val color = when {
@@ -1079,7 +1089,7 @@ private fun LyricsPanel(
                   .fillMaxWidth()
                   .clip(RoundedCornerShape(10.dp))
                   .clickable(enabled = synced) {
-                    onSeekTo(line.startMs.toLong().coerceAtLeast(0L))
+                    onSeekTo((line.startMs.toLong() + offsetMs).coerceAtLeast(0L))
                   }
                   .padding(vertical = 4.dp, horizontal = 4.dp),
               ) {
@@ -1090,6 +1100,7 @@ private fun LyricsPanel(
                   } else {
                     MaterialTheme.typography.titleMedium
                   }).scaledSize(lyricStyle.textScale).copy(
+                    fontFamily = lyricFamily,
                     fontWeight = if (isActive) activeWeight else inactiveWeight,
                   ),
                   color = if (karaokeText != null) {
@@ -1108,7 +1119,7 @@ private fun LyricsPanel(
                 if (!romanLine.isNullOrBlank()) {
                   Text(
                     text = romanLine,
-                    style = MaterialTheme.typography.bodyMedium.scaledSize(lyricStyle.decoScale),
+                    style = MaterialTheme.typography.bodyMedium.scaledSize(lyricStyle.decoScale).copy(fontFamily = lyricFamily),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                     textAlign = lyricStyle.align.textAlign,
                     modifier = Modifier.fillMaxWidth(),
@@ -1117,7 +1128,10 @@ private fun LyricsPanel(
                 if (!transLine.isNullOrBlank() && transLine != displayText) {
                   Text(
                     text = transLine,
-                    style = MaterialTheme.typography.bodyMedium.scaledSize(lyricStyle.decoScale).copy(fontWeight = FontWeight.Medium),
+                    style = MaterialTheme.typography.bodyMedium.scaledSize(lyricStyle.decoScale).copy(
+                      fontFamily = lyricFamily,
+                      fontWeight = FontWeight.Medium,
+                    ),
                     color = highlightColor.copy(alpha = 0.85f),
                     textAlign = lyricStyle.align.textAlign,
                     modifier = Modifier.fillMaxWidth(),

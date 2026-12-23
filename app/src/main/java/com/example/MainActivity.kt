@@ -32,6 +32,7 @@ class MainActivity : ComponentActivity() {
     LyricStyleStore.init(applicationContext)
     AudioFxStore.init(applicationContext)
     com.example.playback.PlaybackOptionsStore.init(applicationContext)
+    com.example.playback.DownloadPrefs.init(applicationContext)
     setContent {
       MyApplicationTheme() {
         val notificationPermissionLauncher = rememberLauncherForActivityResult(

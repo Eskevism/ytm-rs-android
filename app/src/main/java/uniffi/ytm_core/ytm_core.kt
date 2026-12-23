@@ -44,6 +44,7 @@ enum class AudioQualityPref {
   PLAY,
   OPUS,
   AAC,
+  HIGH,
 }
 
 data class CropRect(

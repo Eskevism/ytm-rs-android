@@ -129,6 +129,13 @@ dari source code upstream:
   - Panel lirik `NowPlayingSheet` menerapkan semua pengaturan tersebut (ukuran, ketebalan, warna sorotan, perataan baris/roman/terjemahan, mode `word` menyalakan tiap kata penuh saat mulai, mode `line` menyorot baris utuh tanpa karaoke).
   - Kartu "Gaya Lirik" di Pengaturan dengan pratinjau langsung, slider, pilihan chip, sakelar karaoke, dan tombol kembalikan ke bawaan.
 
+- **2026-12-23 — Offset lirik, font lirik, bahasa terjemahan, kualitas & folder unduhan**
+  - `LyricStyleStore`: tambah `font` (`LyricFont`: Ikuti Tema/Sistem/Poppins/Bebas Neue/Serif/Monospace, terpisah dari font UI), `translationLang` (`TranslationLanguage`: Ikuti Perangkat + 16 bahasa), `globalOffsetSec` (port `global_offset`), `wordTrimSec` (`word_trim`), `lineTrimSec` (`line_trim`) dengan langkah 0,1 dtk; semua tersimpan di SharedPreferences `aeri_lyrics`.
+  - `LyricsPanel` menerapkan offset `global + trim kata (word-sync) / trim baris (line-sync)` ke baris aktif, karaoke per kata, dan seek; memakai font lirik serta mengirim bahasa terjemahan pilihan ke `LyricsExtrasClient.extras` (cache per bahasa).
+  - Kartu "Gaya Lirik" di Pengaturan: chip font lirik, chip bahasa terjemahan, dan tiga stepper offset/trim (−0,1 / +0,1 / Reset) plus pratinjau memakai font & bahasa terpilih.
+  - Kualitas audio: `AudioQualityPref::High` (`Want::High`, itag 774/141/251/140/139 lebih dulu) di `ytm-core`, chip kualitas di kartu baru "Unduhan & Kualitas Audio" (Otomatis/Opus/AAC/Tinggi); pilihan dipakai untuk `resolveAudio` streaming, prefetch gapless, dan unduhan.
+  - `DownloadPrefs.kt` baru: pilih folder Android via SAF (`ACTION_OPEN_DOCUMENT_TREE`, izin persisten) dan salin otomatis file unduhan ke folder itu setelah unduh selesai (format asli M4A/WebM/Opus; `.mp3` hanya bila stream sumber MP3). Transcoding ke MP3 belum diport.
+
 ## Kepatuhan Lisensi
 
 - Simpan salinan penuh file `LICENSE` (GPL-3.0-only) dari repository upstream

@@ -33,8 +33,15 @@ object LyricsExtrasClient {
     .readTimeout(20, TimeUnit.SECONDS)
     .build()
 
-  /** The device language as a translation target, with Java's `in` mapped to `id`. */
-  fun targetLanguage(): String {
+  /**
+   * The translation target: an explicit language code from settings (`lyric_lang`),
+   * or the device language when [key] is null or `"device"`. Java's `in` maps to `id`.
+   */
+  fun targetLanguage(key: String? = null): String {
+    val chosen = key?.trim()?.lowercase().orEmpty()
+    if (chosen.isNotEmpty() && chosen != "device") {
+      return if (chosen == "in") "id" else chosen
+    }
     val lang = Locale.getDefault().language.lowercase()
     return when {
       lang.isBlank() -> "id"

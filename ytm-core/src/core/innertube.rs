@@ -17,6 +17,7 @@ pub enum Want {
     Play,
     Aac,
     Opus,
+    High,
 }
 
 #[derive(Clone, Debug)]
@@ -157,6 +158,7 @@ fn pick_audio(resp: &Value, video_id: &str, want: Want, client_label: &str) -> a
         .unwrap_or_default();
     let itags: &[u64] = match want {
         Want::Aac => &[140, 139],
+        Want::High => &[774, 141, 251, 140, 139],
         Want::Play | Want::Opus => &[251, 140, 139],
     };
     itags
